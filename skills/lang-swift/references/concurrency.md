@@ -1,10 +1,10 @@
-# Swift Concurrency (Reference Index)
+# Swift concurrency
 
-This directory contains a detailed Swift concurrency guide split into focused references so agents can load only what they need.
+Choose the reference that matches the decision.
 
-- [Quickstart & concepts](concurrency-quickstart.md)
-- [Data race safety & Sendable](concurrency-safety-sendable.md)
-- [Actors & isolation](concurrency-actors.md)
-- [Migration, examples, best practices, performance](concurrency-application.md)
-- [Testing, debugging, common errors](concurrency-debugging.md)
-- [Evolution proposals, roadmap, resources](concurrency-proposals.md)
+- [Toolchain checklist and migration](concurrency-quickstart.md) for compiler, manifest, language mode, build flags and deployment targets.
+- [Actors and execution](concurrency-actors.md) for default isolation, caller isolation, `@concurrent` and reentrancy.
+- [Sendable and transfers](concurrency-safety-sendable.md) for shared state, captures, `sending` and interop.
+- [Task ownership and cancellation](concurrency-application.md) for structured work, networking and performance.
+- [Debugging and tests](concurrency-debugging.md) for diagnostics, profiling and deterministic reproduction.
+- [Proposal guide](concurrency-proposals.md) for implementation versions and primary sources.

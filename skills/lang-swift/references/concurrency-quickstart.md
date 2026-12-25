@@ -1,127 +1,37 @@
-# Swift Concurrency: Quickstart and Core Concepts
-This is part of the Swift concurrency reference split for progressive disclosure.
-See `concurrency.md` for the index.
+# Inspect the target before changing concurrency
 
-## Introduction
+## Establish the build settings
 
-Swift 6 represents a revolutionary leap in concurrent programming, introducing compile-time data race safety that eliminates an entire class of bugs. This comprehensive guide covers all Swift Evolution proposals, practical examples, and migration strategies for adopting Swift 6's strict concurrency model.
+1. Check the repository's toolchain pin, CI matrix and wrapper scripts. Run
+   `swift --version` in the build environment. On macOS compare `xcode-select -p`,
+   `xcodebuild -version` and `xcrun swift --version` if the IDE and shell disagree.
+2. For SwiftPM inspect the selected `Package.swift` and `swift package dump-package`.
+   The tools version gates manifest APIs and supplies defaults. Check package
+   language versions or modes, target `swiftSettings`, conditional flags and
+   plugins. A 5.10 manifest can build in Swift 5 mode under a Swift 6 compiler.
+   The per-target `.swiftLanguageMode(.v6)` setting requires tools 6.0+.
+3. For Xcode use `xcodebuild -showBuildSettings` with the actual project or
+   workspace, scheme, configuration and destination. Inspect `SWIFT_VERSION`,
+   `SWIFT_STRICT_CONCURRENCY`, `SWIFT_DEFAULT_ACTOR_ISOLATION`,
+   `SWIFT_APPROACHABLE_CONCURRENCY`, upcoming feature settings and `OTHER_SWIFT_FLAGS`.
+   App, framework and test targets can differ.
+4. Resolve ambiguity from the target's compiler invocation in the build log.
+   Look for `-swift-version`, `-strict-concurrency`, `-default-isolation`,
+   `-enable-upcoming-feature`, `-sdk` and `-target`. Check the minimum OS and
+   platform availability separately from compiler support.
 
-### Quick Start: Enable Strict Concurrency
+## Stage a migration
 
-**Xcode:**
-```
-Build Settings -> Swift Compiler - Language -> Strict Concurrency Checking -> Complete
-```
+In Swift 5 language mode, use complete checking to surface migration warnings.
+For a SwiftPM package that supports a direct build, try
+`swift build -Xswiftc -strict-concurrency=complete`. In Xcode set Strict
+Concurrency Checking to Complete for the target under investigation.
+Swift 6 language mode already enforces complete checking.
 
-**Command Line:**
-```bash
-swiftc -strict-concurrency=complete -swift-version 6 MyFile.swift
-```
+Group diagnostics by the owner of the shared state. Fix that boundary first,
+then recheck callers, callbacks and tests. Migrate one target at a time when
+requested. Keep changes to language mode, deployment targets, default isolation
+and unrelated upcoming features separate.
 
-**Package.swift:**
-```swift
-.target(
-    name: "MyTarget",
-    swiftSettings: [
-        .enableUpcomingFeature("StrictConcurrency"),
-        .swiftLanguageMode(.v6)  // or stay on .v5 with warnings
-    ]
-)
-```
-
-### What is Swift 6 Concurrency?
-
-Swift 6's concurrency model builds upon Swift 5.5's async/await foundation with:
-- **Complete data race safety** at compile time
-- **Actor isolation** enforcement
-- **Sendable protocol** requirements
-- **Region-based isolation** for smarter type checking
-- **Improved ergonomics** reducing false positives
-
-### Key Benefits
-
-1. **Compile-time Safety**: Catch data races before runtime
-2. **Progressive Migration**: Adopt incrementally with warnings first
-3. **Better Performance**: Compiler optimizations enabled by isolation guarantees
-4. **Clearer Intent**: Explicit concurrency boundaries in code
-
-## Core Concepts
-
-### 1. Isolation Domains
-
-Swift 6 defines clear isolation domains where data can be safely accessed:
-
-```swift
-// MainActor isolation domain - UI code
-@MainActor
-class ViewController: UIViewController {
-    var label = UILabel() // Safe within MainActor
-
-    func updateUI() {
-        label.text = "Updated" // No await needed - same isolation
-    }
-}
-
-// Custom actor isolation domain
-actor DataManager {
-    private var cache: [String: Data] = [:] // Protected by actor
-
-    func store(key: String, data: Data) {
-        cache[key] = data // Safe within actor
-    }
-}
-
-// No isolation - must be Sendable
-struct Point: Sendable {
-    let x: Double
-    let y: Double
-}
-```
-
-### 2. Concurrency Boundaries
-
-Data crossing concurrency boundaries must be Sendable:
-
-```swift
-// Bad: Swift 5 - Potential data race
-class Model {
-    var items: [Item] = []
-}
-
-func process(model: Model) async {
-    await Task.detached {
-        model.items.append(Item()) // Data race!
-    }.value
-}
-
-// Good: Swift 6 - Compile-time error prevents data race
-@MainActor
-final class Model: Sendable {
-    private(set) var items: [Item] = []
-
-    func addItem(_ item: Item) {
-        items.append(item) // Safe - MainActor synchronized
-    }
-}
-```
-
-### 3. Region-Based Isolation
-
-Swift 6 introduces "isolation regions" that track data flow:
-
-```swift
-// Region-based isolation allows safe transfer without Sendable
-func processImage(_ image: UIImage) async -> ProcessedImage {
-    // Swift 6 proves image won't be accessed after transfer
-    let processed = await withTaskGroup(of: ProcessedTile.self) { group in
-        for tile in image.tiles {
-            group.addTask {
-                // Safe transfer - compiler tracks regions
-                await processTile(tile)
-            }
-        }
-        // Collect results...
-    }
-    return processed
-}
-```
+See [Swift's migration guide](https://www.swift.org/migration/documentation/swift-6-concurrency-migration-guide/enabledataracesafety/)
+and [actor execution rules](concurrency-actors.md).

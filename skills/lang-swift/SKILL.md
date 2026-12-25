@@ -10,6 +10,11 @@ cross-platform tool. Follow the project's Swift version, language mode, deployme
 targets, and existing frameworks. Do not assume every Swift project uses SwiftUI
 or requires migration to the newest state-management or concurrency APIs.
 
+For toolchain changes or version-sensitive diagnostics, use the
+[toolchain checklist](references/concurrency-quickstart.md). Distinguish the
+compiler, SwiftPM tools version, target language mode, concurrency settings
+and minimum OS before choosing a fix.
+
 ## Implementation and concurrency
 
 - Preserve established UIKit, AppKit, SwiftUI, Combine, and model-layer boundaries.

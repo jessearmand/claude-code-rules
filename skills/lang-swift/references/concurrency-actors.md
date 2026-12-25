@@ -1,122 +1,63 @@
-# Swift Concurrency: Actors and Isolation
-This is part of the Swift concurrency reference split for progressive disclosure.
-See `concurrency.md` for the index.
+# Actor isolation and execution
 
-## Actor System
+## Where does this work run?
 
-### Basic Actor Usage
+Separate two decisions when reviewing Swift 6.2+ code. Approachable Concurrency
+can enable several features together. Check each target's effective settings.
+
+- **Declaration isolation.** With MainActor default isolation, eligible
+  unannotated declarations infer `@MainActor`. SwiftPM tools 6.2+ expose
+  `.defaultIsolation(MainActor.self)`. Check explicit annotations, superclass
+  and protocol requirements before inferring isolation from the module.
+- **Execution of nonisolated async functions.** Under legacy rules these switch
+  to the generic executor. With `NonisolatedNonsendingByDefault` enabled, they
+  run on the caller's actor when there is one. Check the callee's module.
+  This flag alone does not make a declaration main-actor isolated.
+
+For Swift 6.2+ with nonisolated module defaults, the following functions make
+the intended behavior explicit regardless of that feature flag.
 
 ```swift
-actor DatabaseConnection {
-    private var isConnected = false
-    private var activeQueries = 0
-
-    func connect() async throws {
-        guard !isConnected else { return }
-        // Connection logic...
-        isConnected = true
-    }
-
-    func query(_ sql: String) async throws -> [Row] {
-        activeQueries += 1
-        defer { activeQueries -= 1 }
-
-        // Query execution...
-        return rows
-    }
-
-    // Synchronous access for immutable data
-    nonisolated let connectionString: String
-
-    // Computed property without state access
-    nonisolated var description: String {
-        "Database connection to \(connectionString)"
-    }
+nonisolated(nonsending) func readValue(_ read: () -> Int) async -> Int {
+    read()
 }
-```
 
-### MainActor for UI Code
+@concurrent
+func sortedValues(_ values: [Int]) async throws -> [Int] {
+    try Task.checkCancellation()
+    return values.sorted()
+}
 
-```swift
-// Entire class on MainActor
 @MainActor
-final class LoginViewModel: ObservableObject {
-    @Published private(set) var isLoading = false
-    @Published private(set) var error: Error?
+final class Results {
+    private var values: [Int] = []
 
-    func login(username: String, password: String) async {
-        isLoading = true
-        defer { isLoading = false }
-
-        do {
-            // This switches to background for network call
-            let user = try await AuthService.shared.login(
-                username: username,
-                password: password
-            )
-            // Automatically back on MainActor
-            navigateToHome(user: user)
-        } catch {
-            self.error = error
-        }
-    }
-
-    // Can run on any thread
-    nonisolated func validateEmail(_ email: String) -> Bool {
-        // Email validation logic...
+    func sortedSnapshot() async throws -> [Int] {
+        let count = await readValue { self.values.count }
+        guard count > 0 else { return [] }
+        return try await sortedValues(values)
     }
 }
 ```
 
-### Custom Global Actors
+`@concurrent` switches to the concurrent executor, with no guarantee of a
+particular thread. The caller still awaits the result. Use it for measured CPU
+work where leaving the actor matters. A suspending network request alone
+rarely needs it. Preserve existing isolation contracts on older toolchains.
 
-```swift
-// Define a global actor for database operations
-@globalActor
-actor DatabaseActor {
-    static let shared = DatabaseActor()
+## Actor invariants
 
-    // Custom executor for integration
-    nonisolated var unownedExecutor: UnownedSerialExecutor {
-        DatabaseQueue.shared.unownedExecutor
-    }
-}
+An actor serializes isolated segments. Other tasks can change its state at a
+suspension point. Keep related checks and mutations in one synchronous isolated
+method, or revalidate a generation, identity or precondition after awaiting.
 
-// Apply to types handling database operations
-@DatabaseActor
-class UserRepository {
-    private var cache: [UUID: User] = [:]
+Use `@MainActor` for UI-owned state. For a short synchronous update from another
+domain, `await MainActor.run` lets the caller observe completion. An unstructured
+`Task { @MainActor in ... }` has its own lifetime. A custom global actor can
+coordinate several types sharing one domain. Prefer an instance actor when
+each instance should progress independently.
 
-    func findUser(id: UUID) async throws -> User {
-        if let cached = cache[id] {
-            return cached
-        }
-
-        let user = try await database.fetch(User.self, id: id)
-        cache[id] = user
-        return user
-    }
-
-    func saveUser(_ user: User) async throws {
-        try await database.save(user)
-        cache[user.id] = user
-    }
-}
-
-// Mix different actors in one type
-class DataCoordinator {
-    @DatabaseActor
-    private var userRepo = UserRepository()
-
-    @MainActor
-    private var viewModel = UserListViewModel()
-
-    func refreshUsers() async {
-        // Fetch on DatabaseActor
-        let users = await userRepo.fetchAllUsers()
-
-        // Update on MainActor
-        await viewModel.update(users: users)
-    }
-}
-```
+For an API that needs the caller's isolation explicitly, consider an
+`isolated (any Actor)? = #isolation` parameter. For callbacks that preserve
+their own dynamic isolation, inspect `@isolated(any)`. Neither implies that
+a captured mutable reference can be freely shared.
